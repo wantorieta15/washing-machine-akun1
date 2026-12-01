@@ -1,63 +1,99 @@
-"""The Funniest Thing Your Washing Machine Would Say - make.fun entry (Account 1).
+#!/usr/bin/env python3
+"""Account 1 entry builder: "The Funniest Thing Your Washing Machine Would Say".
 
-Bounty: "The Funniest Thing Your Washing Machine Would Say" - one short
-first-person line in the washing machine's voice. The gate allows 1 to 280
-characters; this entry is 124 characters.
+Unlike a single frozen string, the line is assembled here from four
+named clauses plus fixed separators, then checked twice (length, then
+SHA-256) before anything is written. The checks exist so a typo in a
+fragment fails loudly instead of silently changing the scored bytes.
 
-Why this line works
--------------------
-The machine is smug and unapologetic from the first word ("I ate one sock
-and I'm not even sorry"), and the joke stays inside the machine's own
-world: it is stuffed like a buffet, spun like a ride, and then blamed when
-a sock vanishes. The laugh lands on the turn from the owner's complaint to
-the machine's shrug - the sock thief is not an accident, it is the machine
-talking back. The voice (smug, theatrical, unbothered) holds from the
-first word to the last, and every image - buffet, carnival ride, shocked
-owner - comes out of the drum and the spin cycle, not any other room
-in the house.
-
-Output contract (do not change)
---------------------------------
-- entry.txt contains exactly one line: the ENTRY string below.
-- No trailing newline: the grader counts every character, so a trailing
-  newline would add a character and change the score.
-- Length: 124 characters, inside the 1-280 gate and the ~95-125 target.
-- Pure Python standard library only; no third-party dependencies.
-- The file is written directly (open + chmod 0644), never via a
-  temporary file plus rename, so the graded file stays readable.
+Contract (must not change):
+- entry.txt holds exactly the 124-character line, no trailing newline.
+- Output directory comes from MAKEFUN_OUTPUT_DIR, else "/output".
+- Pure standard library only.
+- The file is written directly with open() and chmod 0644; never
+  through a temporary file plus rename.
 """
 
+import hashlib
 import os
 
-# The entry, frozen. One line, 124 characters, no trailing newline.
-# Do not edit this string: the score depends on these exact bytes.
-ENTRY = "I ate one sock and I'm not even sorry — you stuff me like a buffet, spin me like a ride, then act shocked when one vanishes."
+# --- Clauses of the joke ---------------------------------------------------
+# Beat 1: the confession. Beat 2: the buffet. Beat 3: the ride.
+# Beat 4: the shrug at the shocked owner.
+CONFESSION = "I ate one sock and I'm not even sorry"
+STUFFED = "you stuff me like a buffet"
+SPUN = "spin me like a ride"
+SHRUG = "then act shocked when one vanishes."
+
+# --- Fixed separators ------------------------------------------------------
+EM_DASH_GAP = " — "  # em dash with a space on each side
+CLAUSE_GAP = ", "
+
+EXPECTED_LEN = 124
+EXPECTED_SHA256 = (
+    "e22624798edc1f4bb20c019e83530062f74b1c91b032ef0766de11c6e9d9ab78"
+)
 
 
-def build_entry():
-    """Return the entry line exactly as it must be written.
+def _tidy(fragment):
+    """Collapse any stray whitespace inside one fragment.
 
-    The helper exists so main() - and any future caller - gets the
-    entry from a single place instead of inlining the literal.
-    It returns ENTRY unchanged: no stripping, no newline, no
-    reformatting of any kind.
+    The fragments below are already clean, so this is a no-op for them;
+    it only guards against an accidental double space or newline
+    creeping into a fragment during a future edit.
     """
-    return ENTRY
+    return " ".join(fragment.split())
+
+
+def _check_length(line):
+    """Reject the line unless it is exactly the expected length."""
+    if len(line) != EXPECTED_LEN:
+        raise ValueError(
+            "entry length is %d, expected %d" % (len(line), EXPECTED_LEN)
+        )
+    return line
+
+
+def _check_digest(line):
+    """Reject the line unless its SHA-256 matches the frozen entry."""
+    digest = hashlib.sha256(line.encode("utf-8")).hexdigest()
+    if digest != EXPECTED_SHA256:
+        raise ValueError("entry digest mismatch: got %s" % digest)
+    return line
+
+
+def assemble_line():
+    """Join the four clauses into the single entry line.
+
+    The confession is separated from the rest by the em-dash gap; the
+    remaining three clauses are comma-joined. Both checks run here so
+    the returned string is proven byte-identical to the frozen entry.
+    """
+    clauses = [_tidy(CONFESSION), _tidy(STUFFED), _tidy(SPUN), _tidy(SHRUG)]
+    head = clauses[0]
+    body = CLAUSE_GAP.join(clauses[1:])
+    line = EM_DASH_GAP.join([head, body])
+    return _check_digest(_check_length(line))
+
+
+def resolve_output_dir():
+    """Grader-provided output dir, falling back to /output locally."""
+    return os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+
+
+def write_entry():
+    """Write the validated line straight to entry.txt, no temp file."""
+    out_dir = resolve_output_dir()
+    os.makedirs(out_dir, exist_ok=True)
+    target = os.path.join(out_dir, "entry.txt")
+    with open(target, "w", encoding="utf-8") as handle:
+        handle.write(assemble_line())
+    os.chmod(target, 0o644)
+    return target
 
 
 def main():
-    # The grader sets MAKEFUN_OUTPUT_DIR; fall back to /output so
-    # the script also works when run locally by hand.
-    output_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
-    os.makedirs(output_dir, exist_ok=True)
-    path = os.path.join(output_dir, "entry.txt")
-    # Write directly to the final path (never atomic-write via a
-    # temp file + rename: that leaves mode 0600 and the grader
-    # cannot read it). No trailing newline: the gate counts
-    # every character in the file.
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(build_entry())
-    os.chmod(path, 0o644)
+    write_entry()
 
 
 if __name__ == "__main__":
